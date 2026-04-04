@@ -1,0 +1,1 @@
+Insert your own documents into the data/notes folder, using extensions such as .pdf, .docx, .txt, or .md.
