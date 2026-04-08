@@ -2,7 +2,7 @@ import os
 import gradio as gr
 from search import search
 from rerank import rerank
-from llm import get_llm
+from llm import get_llm, load_model, get_system_config, get_loaded_model_name
 from ingest import ingest
 from config import TOP_K_FINAL
 
@@ -24,6 +24,37 @@ def _format_sources(docs):
         snippet = doc["content"][:250].replace("\n", " ")
         parts.append(f"**{i}. {fname}**: chunk {doc['chunk_id']}\n> {snippet}…")
     return "\n\n---\n\n".join(parts)
+
+# Scan the models/ folder and return a list of .gguf filenames found
+def _scan_models():
+    folder = "models"
+    if not os.path.isdir(folder):
+        return []
+    return [f for f in os.listdir(folder) if f.endswith(".gguf")]
+
+# Return a markdown string showing detected RAM, CPU, and loaded model.
+def _system_info_md():
+    cfg = get_system_config()
+    model = get_loaded_model_name() or "None loaded"
+    return (
+        f"**RAM available:** {cfg['available_ram_gb']} GB  \n"
+        f"**CPU cores:** {cfg['cpu_cores']}  \n"
+        f"**Auto n_ctx:** {cfg['n_ctx']}  \n"
+        f"**Loaded model:** {model}"
+    )
+
+# Load the model chosen from the dropdown. Shows status in the UI
+def load_selected_model(model_filename):
+    if not model_filename:
+        return "Please select a model.", _system_info_md()
+    model_path = os.path.join("models", model_filename)
+    try:
+        load_model(model_path)
+        return f"Loaded model: {model_filename}", _system_info_md()
+    except FileNotFoundError as e:
+        return f"{e}", _system_info_md()
+    except Exception as e:
+        return f"Error loading model: {e}", _system_info_md()
 
 # This function handles the main Q&A logic and streams the answer as it is generated
 def stream_answer(query, history, top_k):
@@ -98,7 +129,7 @@ footer { display: none !important; }
 .source-panel { background: #f4f6f9; border-radius: 10px; padding: 14px; }
 """
 # Build the Gradio UI
-with gr.Blocks() as demo:
+with gr.Blocks(title="Local RAG") as demo:
 
     # Title and description
     gr.Markdown("# Local RAG\n*Semantic Q&A over your local notes: fully offline.*")
@@ -106,7 +137,30 @@ with gr.Blocks() as demo:
     with gr.Row():
 
         # Left sidebar: settings and ingestion controls
-        with gr.Column(scale=1, min_width=230):
+        with gr.Column(scale=1, min_width=250):
+            gr.Markdown("### System")
+            system_info = gr.Markdown(value=_system_info_md())
+
+            gr.Markdown("---")
+
+            gr.Markdown("### Model")
+            detected_models = _scan_models()
+            model_dropdown = gr.Dropdown(
+                choices=detected_models,
+                value=detected_models[0] if detected_models else None,
+                label="Select model (.gguf)",
+                allow_custom_value=False
+            )
+            load_model_btn = gr.Button("Load Model", variant="primary", size="sm")
+            model_status = gr.Textbox(label="Status", interactive=False, lines=1)
+            load_model_btn.click(
+                fn=load_selected_model,
+                inputs=model_dropdown,
+                outputs=[model_status, system_info]
+            )
+
+            gr.Markdown("---")
+            
             gr.Markdown("### Settings")
             top_k_slider = gr.Slider(
                 minimum=1, maximum=10, value=TOP_K_FINAL, step=1,
@@ -128,6 +182,7 @@ with gr.Blocks() as demo:
             chatbot = gr.Chatbot(
                 height=440,
                 show_label=False,
+                placeholder="*Ask something about your notes to get started.*"
             )
             with gr.Row():
                 # Textbox for user to enter their question
