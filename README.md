@@ -18,14 +18,28 @@
 
 ---
 
+## Key Engineering Decisions
+
+**FAISS index auto-selection**
+- Below ~3,900 chunks, IVFPQ underperforms flat search: the quantization overhead costs more than it saves at small scale.
+- The system detects dataset size on ingest and selects the appropriate index automatically.
+
+**Two-stage retrieval**
+- FAISS retrieves the top-50 candidate chunks by vector similarity.
+- A cross-encoder reranker then rescores each chunk against the actual question in context: not just as embeddings.
+- The top-5 reranked results measurably outperform raw FAISS top-5 on ambiguous queries, at the cost of ~1-2s additional latency on CPU.
+
+**Paragraph-aware chunking**
+- Chunks respect paragraph boundaries and include overlap between adjacent chunks.
+- This prevents context from being cut mid-sentence and improves retrieval quality on longer passages.
+
 ## Why Not Just Use LangChain or LlamaIndex?
-```
 - LangChain and LlamaIndex are excellent frameworks, but they hide the details: you chain components together without necessarily understanding what each one does. 
 - This project was built from scratch deliberately: each component (chunking, embedding, FAISS indexing, reranking, prompt construction) is implemented individually so the full pipeline is transparent and debuggable. 
 - There are no hidden defaults, no black-box retrieval methods, and no framework doing things behind the scenes. Everything is clear. If something goes wrong, you can trace the exact step in the pipeline where it failed.
-```
 
-![alt text](LocalRag.png)
+*Streaming answer with source chunks shown below: ask, then see exactly which documents it used*
+![Gradio UI: Q&A with source chunks](LocalRag.png)
 
 ## Project Structure
 
